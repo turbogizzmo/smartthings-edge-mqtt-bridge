@@ -124,6 +124,9 @@ def main(argv):
     # 4. config (secrets; public build: empty -> broker from device preferences)
     if public:
         add_broker_preferences(out / "profiles")
+    reindented = fix_quoted_continuations(out / "profiles")
+    if reindented:
+        print(f"  re-indented multi-line quoted text in {reindented} profile(s)")
     conf = [
         "-- GENERALT (st-edge/build.py), ne szerkeszd. Forras: .st-bridge.json",
         "return {",
@@ -229,6 +232,40 @@ def add_broker_preferences(profiles_dir):
             text = text.rstrip(NL) + NL + dump
         yaml.safe_load(text.replace(TAB, "  "))  # ervenyes YAML maradt?
         f.write_text(text, encoding="utf-8", newline=NL)
+
+
+def fix_quoted_continuations(profiles_dir):
+    """Some upstream profiles continue a double-quoted description on a line indented less
+    than its key. PyYAML accepts that, but the SmartThings CLI's parser (js-yaml) rejects the
+    whole driver with "deficient indentation". Re-indent such continuation lines: inside a
+    double-quoted scalar the leading whitespace of a continuation line is not part of the
+    value, so the text is unchanged. Returns the number of files changed."""
+    changed = 0
+    key_re = re.compile(r'^([ ]*)(?:- )?[A-Za-z_][\w.-]*:[ ]+"')
+    for f in sorted(profiles_dir.glob("*.y*ml")):
+        lines = f.read_text(encoding="utf-8").replace(CR + NL, NL).split(NL)
+        out, need, touched = [], None, False
+        for line in lines:
+            if need is None:
+                m = key_re.match(line)
+                if m and len(re.findall(r'(?<!\\)"', line)) % 2 == 1:  # opens, does not close
+                    need = len(line) - len(line.lstrip(" ")) + (2 if line.lstrip(" ").startswith("- ") else 0) + 2
+            else:
+                closes = len(re.findall(r'(?<!\\)"', line)) % 2 == 1
+                if line.strip() and len(line) - len(line.lstrip(" ")) < need:
+                    line = " " * need + line.lstrip(" ")
+                    touched = True
+                if closes:
+                    need = None
+            out.append(line)
+        if touched:
+            before = yaml.safe_load(f.read_text(encoding="utf-8").replace(TAB, "  "))
+            text = NL.join(out)
+            if yaml.safe_load(text.replace(TAB, "  ")) != before:
+                sys.exit(f"re-indenting changed the content of {f}")
+            f.write_text(text, encoding="utf-8", newline=NL)
+            changed += 1
+    return changed
 
 
 if __name__ == "__main__":
