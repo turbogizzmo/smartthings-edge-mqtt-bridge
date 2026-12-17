@@ -131,8 +131,15 @@ local function root_id(device)
   return device.id
 end
 
+-- Battery-powered devices whose profile has "switch" but no "battery" capability (the
+-- ThirdReality switch pushers use basic-switch). They sleep and may not answer a refresh, so
+-- they must not be probed or reported offline.
+local BATTERY_MODELS = { ["3RSS007Z"] = true, ["3RSS008Z"] = true, ["3RSS009Z"] = true }
+
 local function tracked(device)
   if device.network_type ~= "DEVICE_ZIGBEE" and device.network_type ~= "DEVICE_ZWAVE" then return false end
+  local ok, model = pcall(function() return device:get_model() end)
+  if ok and BATTERY_MODELS[model] then return false end
   local switch = false
   for _, comp in pairs(device.profile.components) do
     for _, cap in pairs(comp.capabilities) do

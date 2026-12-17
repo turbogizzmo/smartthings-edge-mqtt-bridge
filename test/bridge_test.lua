@@ -324,7 +324,10 @@ blind.network_type = "DEVICE_ZIGBEE"
 blind.parent_device_id = "hub-1"
 local lan = new_device("lan-1", "STHM", { "switch" })
 lan.network_type = "DEVICE_LAN"
-for _, d in ipairs({ plug, child, sensor, blind, lan }) do driver.lifecycle_dispatcher:dispatch(driver, d, "init") end
+local pusher = new_device("push-1", "Sidewalk", { "switch" })
+pusher.network_type = "DEVICE_ZIGBEE"
+pusher.get_model = function() return "3RSS009Z" end -- battery switch pusher on the basic-switch profile
+for _, d in ipairs({ plug, child, sensor, blind, lan, pusher }) do driver.lifecycle_dispatcher:dispatch(driver, d, "init") end
 pubs = publishes()
 assert(find(pubs, "stb/plug-1/availability").payload == "online" and find(pubs, "stb/plug-1/availability").retain)
 local pcfg = json.decode(find(pubs, "homeassistant/switch/stb_plug-1_main_switch/config").payload)
@@ -344,6 +347,7 @@ pubs = publishes()
 assert(avail(pubs, "plug-1") == "offline" and avail(pubs, "child-1") == "offline", "offline incl. child")
 assert(avail(pubs, "sens-1") == nil and avail(pubs, "lan-1") == nil, "battery / LAN devices untouched")
 assert(avail(pubs, "cov-1") == nil, "covers are not tracked (may not answer a refresh)")
+assert(avail(pubs, "push-1") == nil, "battery switch pushers are not tracked")
 bridge.check_availability()
 assert(avail(publishes(), "plug-1") == nil, "offline published once")
 -- discovery after reconnect keeps it offline
