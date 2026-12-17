@@ -193,6 +193,16 @@ pubs = publishes()
 local bev = find(pubs, "stb/dev-2/main/button/event")
 assert(bev and not bev.retain and bev.payload == '{"event_type":"pushed"}', "button event wrong")
 
+-- temperature: a Fahrenheit hub emits unit "F"; HA is told °C, so the bridge converts
+local function temp_event(v, unit)
+  sensor:emit_component_event(sensor.profile.components.main,
+    { capability = { ID = "temperatureMeasurement" }, attribute = { NAME = "temperature" }, value = { value = v, unit = unit } })
+  return find(publishes(), "stb/dev-2/main/temperatureMeasurement/temperature").payload
+end
+assert(temp_event(78.8, "F") == "26.0", "Fahrenheit not converted to Celsius")
+assert(temp_event(21.5, "C") == "21.5", "Celsius changed")
+assert(temp_event(21.5, nil) == "21.5", "unit-less value changed")
+
 -- removal clears retained discovery
 driver.lifecycle_dispatcher:dispatch(driver, sensor, "removed")
 pubs = publishes()

@@ -109,9 +109,19 @@ local function encode_value(v)
   return tostring(v)
 end
 
-function bridge.publish_state(device, comp_id, cap_id, attr, value)
+-- Home Assistant is told the temperature is in °C (st_bridge_ha), but a hub in a Fahrenheit
+-- location emits it in °F with unit "F": convert, or HA shows e.g. 78.8 °F as 173.8 °F.
+local function to_celsius(value, unit)
+  if unit == "F" and type(value) == "number" then
+    return math.floor((value - 32) * 50 / 9 + 0.5) / 10
+  end
+  return value
+end
+
+function bridge.publish_state(device, comp_id, cap_id, attr, value, unit)
   local m = bridge.mqtt
   if not m or not m.connected then return end
+  if cap_id == "temperatureMeasurement" then value = to_celsius(value, unit) end
   local base = string.format("%s/%s/%s/%s", STATE, device.id, comp_id, cap_id)
   local retain = ha.retain_state(cap_id)
   m:publish(base .. "/" .. attr, encode_value(value), retain)
@@ -218,7 +228,11 @@ local function publish_current_state(device)
     for _, cap in pairs(comp.capabilities) do
       for _, attr in ipairs(ha.state_attributes(cap.id)) do
         local ok, v = pcall(device.get_latest_state, device, comp_id, cap.id, attr)
-        if ok and v ~= nil then bridge.publish_state(device, comp_id, cap.id, attr, v) end
+        if ok and v ~= nil then
+          local unit -- get_latest_state returns the value only; the unit is in the state cache
+          pcall(function() unit = device.state_cache[comp_id][cap.id][attr].unit end)
+          bridge.publish_state(device, comp_id, cap.id, attr, v, unit)
+        end
       end
     end
   end
@@ -432,7 +446,7 @@ local function hook_device(device)
     local ok, perr = pcall(function()
       bridge.events = bridge.events + 1
       seen(self)
-      bridge.publish_state(self, component.id, cap_id, attr, value)
+      bridge.publish_state(self, component.id, cap_id, attr, value, capability_event.value and capability_event.value.unit)
     end)
     if not ok then set_error("publish: " .. tostring(perr)) end
     for _, hook in ipairs(bridge.hooks) do
